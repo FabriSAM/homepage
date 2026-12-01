@@ -1,0 +1,42 @@
+name: Sync upstream
+
+on:
+  schedule:
+    - cron: "0 4 * * *"   # ogni giorno alle 04:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.SYNC_PAT }}   # vedi nota sotto
+
+      - name: Merge upstream
+        env:
+          GH_TOKEN: ${{ secrets.SYNC_PAT }}
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git remote add upstream https://github.com/gethomepage/homepage.git
+          git fetch upstream dev
+
+          if git merge --no-edit upstream/dev; then
+            git push origin HEAD
+          else
+            # Conflitto: non toccare dev, apri una PR per risolvere a mano
+            git merge --abort
+            git push -f origin upstream/dev:refs/heads/upstream-sync
+            gh pr list --head upstream-sync --state open --json number --jq 'length' \
+              | grep -q '^0$' \
+              && gh pr create --base dev --head upstream-sync \
+                   --title "Sync upstream (conflitti)" \
+                   --body "Merge automatico fallito, risolvi i conflitti qui." \
+              || true
+          fi
